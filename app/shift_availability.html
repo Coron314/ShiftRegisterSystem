@@ -131,6 +131,36 @@
       transparent calc(50% + 1px)
     );
   }
+
+  /* 表をできるだけ広く使うため、この画面だけ下の余白を詰める */
+  body { padding-bottom: 8px; }
+
+  /* スマホ（縦・横）：見出しを省き、ボタンを上部2段にまとめて表の高さを確保する */
+  @media (max-width: 600px), (max-height: 500px) {
+    body { padding: 0 6px 6px; }
+    #pageTitle { display: none; }   /* LINE内ブラウザは上部バーに画面名が出る */
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 6px;
+      margin: 0;
+      padding: 6px 0;
+    }
+    .controls > .btn {
+      grid-column: span 2;
+      padding: 0 2px;
+      font-size: clamp(11px, 3.5vw, 14px);
+    }
+    .controls > .btn-quiet {
+      grid-column: span 3;
+      min-height: 36px;
+      margin-left: 0;
+      background: var(--surface);
+      border-color: var(--border);
+    }
+    .controls.viewing-prev > .btn-quiet { grid-column: 1 / -1; }
+    .view-note { margin-bottom: 6px; }
+  }
 </style>
 </head>
 <body>
@@ -145,7 +175,7 @@
   <button id="prevRoundBtn" class="btn btn-quiet">前回のシフト希望を見る</button>
 </div>
 
-<p id="viewNote" class="view-note" hidden>閲覧のみです（入力はできません）</p>
+<p id="viewNote" class="view-note" hidden>前回のシフト希望です（閲覧のみ・入力はできません）</p>
 
 <div id="tableWrap"></div>
 
@@ -262,6 +292,7 @@
     }
     document.getElementById("pageTitle").textContent = viewingPrev ? "前回のシフト希望" : "シフト希望登録";
     document.getElementById("viewNote").hidden = !viewingPrev;
+    document.querySelector(".controls").classList.toggle("viewing-prev", viewingPrev);
     prevRoundBtn.textContent = viewingPrev ? "今回のシフト希望に戻る" : "前回のシフト希望を見る";
     render();
     tableWrap.scrollTo(0, 0);
@@ -326,10 +357,12 @@
   // 表の入れ物の高さを「画面の下端まで」に合わせる（表がそれより短ければ内容どおり）
   function fitTableWrapHeight() {
     const top = tableWrap.getBoundingClientRect().top;
-    const h = Math.max(240, window.innerHeight - top - 12);
+    const h = Math.max(240, window.innerHeight - top - 8);
     tableWrap.style.maxHeight = h + "px";
   }
   window.addEventListener("resize", fitTableWrapHeight);
+  // Webフォントの読み込みで上部の高さが変わるため、読み込み後にもう一度合わせる
+  if (document.fonts) document.fonts.ready.then(fitTableWrapHeight);
 
   function isRecruitClosed(d, view) {
     const iso = toIsoDate(d);
