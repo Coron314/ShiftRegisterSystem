@@ -116,6 +116,10 @@
   }
   .triangle-note ul { margin: 0; padding-left: 1.2em; }
 
+  /* 前回のシフト希望（閲覧のみ）のマスは、ボタンではなく同じ見た目の枠 */
+  div.cell-btn { box-sizing: border-box; margin: 0 auto; }
+  .view-note { margin: 0 0 8px; font-size: 13px; }
+
   .closed-slash-cell {
     width: 72px;
     min-height: 52px;
@@ -131,14 +135,17 @@
 </head>
 <body>
 
-<h1>シフト希望登録</h1>
+<h1 id="pageTitle">シフト希望登録</h1>
 
 <div class="controls">
   <button id="adminBtn" class="btn">管理</button>
   <button id="autoShiftBtn" class="btn btn-primary">自動シフト作成</button>
   <button id="manualShiftBtn" class="btn">シフトを自作する</button>
   <button id="reloadBtn" class="btn btn-quiet">最新の入力を読み込む</button>
+  <button id="prevRoundBtn" class="btn btn-quiet">前回のシフト希望を見る</button>
 </div>
+
+<p id="viewNote" class="view-note" hidden>閲覧のみです（入力はできません）</p>
 
 <div id="tableWrap"></div>
 
@@ -200,12 +207,15 @@
 
   // 最後に○✕を入力した人の行（誤入力防止の太枠表示用）。保存しないため再読み込みで消える
   let highlightedStaffId = null;
+  // 「前回のシフト希望」を表示中かどうか
+  let viewingPrev = false;
 
   const tableWrap = document.getElementById("tableWrap");
   const adminBtn = document.getElementById("adminBtn");
   const autoShiftBtn = document.getElementById("autoShiftBtn");
   const manualShiftBtn = document.getElementById("manualShiftBtn");
   const reloadBtn = document.getElementById("reloadBtn");
+  const prevRoundBtn = document.getElementById("prevRoundBtn");
 
   // 「管理」「自動シフト作成」「シフトを自作する」はバイトリーダー用のため、誤操作防止のパスワードを求める。
   // パスワード欄に sample と入力した場合は、認証の代わりにダミーデータを作ってこの画面に反映する（デバッグ用）。
@@ -240,6 +250,23 @@
     window.location.reload();
   });
 
+  // 一つ前の募集分の表を閲覧する（パスワード不要）
+  prevRoundBtn.addEventListener("click", () => {
+    if (!viewingPrev && !state.prevRound) {
+      alert("前回のシフト希望はまだありません。");
+      return;
+    }
+    viewingPrev = !viewingPrev;
+    for (const btn of [adminBtn, autoShiftBtn, manualShiftBtn, reloadBtn]) {
+      btn.style.display = viewingPrev ? "none" : "";
+    }
+    document.getElementById("pageTitle").textContent = viewingPrev ? "前回のシフト希望" : "シフト希望登録";
+    document.getElementById("viewNote").hidden = !viewingPrev;
+    prevRoundBtn.textContent = viewingPrev ? "今回のシフト希望に戻る" : "前回のシフト希望を見る";
+    render();
+    tableWrap.scrollTo(0, 0);
+  });
+
   render();
 
   function setSessionFlag(key) {
@@ -250,12 +277,24 @@
     }
   }
 
-  function getDaysCount() {
-    return (state.recruitWeeks || 2) * 7;
+  // 表に出す内容。前回分は募集時に退避したもの（以前の形式で足りない項目は現在の設定で補う）
+  function currentView() {
+    const current = {
+      readonly: false,
+      startDate: state.startDate,
+      recruitWeeks: state.recruitWeeks,
+      cells: state.cells,
+      staff: state.staff,
+      temporaryClosedDates: state.shiftParams.temporaryClosedDates,
+      closedWeekdays: state.shiftParams.defaultClosedWeekdays
+    };
+    if (!viewingPrev) return current;
+    return Object.assign(current, state.prevRound, { readonly: true });
   }
 
   function render() {
-    const dates = getDateRange(state.startDate, getDaysCount());
+    const view = currentView();
+    const dates = getDateRange(view.startDate, (view.recruitWeeks || 2) * 7);
 
     let html = "<table><thead><tr><th>名前</th>";
     for (const d of dates) {
@@ -265,15 +304,15 @@
     }
     html += "</tr></thead><tbody>";
 
-    const visibleStaff = state.staff.filter(p => p.name && p.name.trim() !== "");
+    const visibleStaff = view.staff.filter(p => p.name && p.name.trim() !== "");
     for (const person of visibleStaff) {
-      const rowClass = person.id === highlightedStaffId ? ` class="active-row"` : "";
+      const rowClass = !view.readonly && person.id === highlightedStaffId ? ` class="active-row"` : "";
       html += `<tr${rowClass}><td class="name-display">${escapeHtml(person.name)}</td>`;
 
       for (const d of dates) {
         const dateKey = toIsoDate(d);
         const cellKey = person.id + "_" + dateKey;
-        html += `<td>${renderCellButton(cellKey, isRecruitClosed(d))}</td>`;
+        html += `<td>${renderCellButton(cellKey, isRecruitClosed(d, view), view)}</td>`;
       }
       html += "</tr>";
     }
@@ -292,21 +331,22 @@
   }
   window.addEventListener("resize", fitTableWrapHeight);
 
-  function isRecruitClosed(d) {
+  function isRecruitClosed(d, view) {
     const iso = toIsoDate(d);
-    if ((state.shiftParams.temporaryClosedDates || []).includes(iso)) return true;
-    return (state.shiftParams.defaultClosedWeekdays || []).includes(d.getDay());
+    if ((view.temporaryClosedDates || []).includes(iso)) return true;
+    return (view.closedWeekdays || []).includes(d.getDay());
   }
 
-  function renderCellButton(cellKey, closed) {
-    if (closed) {
+  function renderCellButton(cellKey, closed, view) {
+    const cell = (view.cells || {})[cellKey];
+    // 閲覧中は、後で定休日の設定が変わっていても入力済みの内容は表示する
+    if (closed && !(view.readonly && cell)) {
       return `<div class="closed-slash-cell"></div>`;
     }
-    const cell = state.cells[cellKey];
     let inner;
     let stateClass = "";
     if (!cell || !cell.mark) {
-      inner = `<span class="placeholder">タップで入力</span>`;
+      inner = `<span class="placeholder">${view.readonly ? "未入力" : "タップで入力"}</span>`;
     } else if (cell.mark === "×") {
       stateClass = "cell-cross";
       inner = `<img class="mark-img-big" src="${ICON_CROSS}" alt="×">`;
@@ -326,6 +366,7 @@
         inner = `<img class="mark-img-big" src="${ICON_CIRCLE}" alt="○">`;
       }
     }
+    if (view.readonly) return `<div class="cell-btn ${stateClass}">${inner}</div>`;
     return `<button class="cell-btn ${stateClass}" data-cell="${cellKey}">${inner}</button>`;
   }
 
@@ -337,7 +378,7 @@
   }
 
   function bindTableEvents() {
-    tableWrap.querySelectorAll(".cell-btn").forEach(btn => {
+    tableWrap.querySelectorAll("button.cell-btn").forEach(btn => {
       btn.addEventListener("click", () => {
         openPopup(btn.dataset.cell);
       });

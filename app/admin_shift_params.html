@@ -144,6 +144,9 @@
   if (!state.startDate) state.startDate = toIsoDate(new Date());
   if (!state.recruitWeeks) state.recruitWeeks = 2;
 
+  // 開始日・募集期間を選び直すと臨時休業は外れるため、「前回分」に残せるよう開いた時点の内容を控える
+  const tempClosedAtLoad = state.shiftParams.temporaryClosedDates.slice();
+
   let openTimeDraft = {};
   let closeTimeDraft = {};
   let kitchenCountDraft = {};
@@ -267,12 +270,19 @@
       cancelBtn.disabled = true;
       errorText.textContent = "";
 
-      state.prevRound = {
-        startDate: state.startDate,
-        recruitWeeks: state.recruitWeeks,
-        cells: state.cells,
-        temporaryClosedDates: state.shiftParams.temporaryClosedDates
-      };
+      let latestCells;
+      try {
+        latestCells = await ShiftDB.reloadCells();
+      } catch (e) {
+        console.error(e);
+        showRecruitResult("最新のシフト希望を読み込めませんでした。通信状態を確認して、もう一度「募集する」を押してください。");
+        return;
+      }
+      // 誰も入力していないうちに募集し直した場合（開始日の訂正・通知の送り直しなど）は、
+      // 前回分を空の内容で上書きしない
+      if (Object.keys(latestCells).length > 0 || !state.prevRound) {
+        state.prevRound = buildPrevRound(latestCells);
+      }
       state.cells = {};
       state.startDate = newStart;
       state.recruitWeeks = newWeeks;
@@ -314,6 +324,20 @@
       closeBtn.addEventListener("click", () => overlay.remove());
       confirmBtn.replaceWith(closeBtn);
     }
+  }
+
+  // これから終わる募集期間の内容。「復元」と、シフト希望登録画面の「前回のシフト希望を見る」で使う
+  function buildPrevRound(cells) {
+    const period = getDateRange(state.startDate, state.recruitWeeks * 7).map(toIsoDate);
+    const tempClosed = tempClosedAtLoad.concat(state.shiftParams.temporaryClosedDates);
+    return {
+      startDate: state.startDate,
+      recruitWeeks: state.recruitWeeks,
+      cells,
+      temporaryClosedDates: period.filter(iso => tempClosed.includes(iso)),
+      closedWeekdays: state.shiftParams.defaultClosedWeekdays.slice(),
+      staff: state.staff.map(p => ({ id: p.id, name: p.name }))
+    };
   }
 
   function defaultRecruitMessage(startIso, weeks) {

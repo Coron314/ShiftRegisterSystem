@@ -218,6 +218,16 @@
     return cells;
   }
 
+  // この画面を開いた後に他の人が入力した分も含め、最新のシフト希望を読み直す。
+  // 募集を新しく始める前に「前回分」として退避する時に使う。
+  async function reloadCells() {
+    if (!(await flush())) throw new Error("保存できていない変更があります");
+    const cells = await fetchAllCells();
+    cellSnapshot = {};
+    for (const key of Object.keys(cells)) cellSnapshot[key] = JSON.stringify(cells[key]);
+    return cells;
+  }
+
   // 読み込んだ state（まだ一度も保存されていなければ null）。各画面の loadState() から呼ぶ。
   function loaded() {
     return loadedState;
@@ -454,7 +464,7 @@
   }
 
   window.ShiftDB = {
-    client, ready, loaded, save, flush, go, callFunction,
+    client, ready, loaded, save, flush, go, reloadCells, callFunction,
     askPassword, requireAuth, changePassword, fillSampleData
   };
 })();

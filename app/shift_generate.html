@@ -489,21 +489,48 @@
     background: #fffbe0;
     outline: 1px solid #e0a94c;
   }
+  /* 定休日の列：手書きのシフト表に合わせ、仕込み欄の位置に大きな赤丸の「休」を置き、そこから表の一番下まで赤線を引く。
+     位置は料理長行（58px）と仕込み行（113.5px）の高さが固定であることを前提に、仕込み欄の中央（上端から約116px）に合わせる */
   .a4-sheet .closed-cell {
     background: #dbeafe;
     position: relative;
+    padding: 0;
   }
   .a4-sheet .closed-cell .closed-mark {
-    display: inline-block;
-    transform: rotate(-18deg);
-    color: #1a5fb4;
-    font-weight: bold;
-    font-size: 13px;
-    border: 2px solid #1a5fb4;
+    position: absolute;
+    top: 88px;
+    left: 50%;
+    margin-left: -28px;
+    width: 56px;
+    height: 56px;
+    box-sizing: border-box;
+    border: 2px solid #c01c28;
     border-radius: 50%;
-    width: 26px;
-    height: 26px;
-    line-height: 22px;
+    color: #c01c28;
+    font-size: 34px;
+    line-height: 50px;
+    text-align: center;
+  }
+  /* 赤線は背景色ではなく罫線で描く（印刷設定に関係なく出るように） */
+  .a4-sheet .closed-cell::after {
+    content: "";
+    position: absolute;
+    top: 144px;        /* 丸の下端（88px＋56px） */
+    bottom: 4px;
+    left: 50%;
+    margin-left: -1px;
+    border-left: 2px solid #c01c28;
+  }
+  /* 「定休日／臨時休業」の見出しマスも列と同じ青にする */
+  .a4-sheet .biz-row th.closed-head {
+    background: #dbeafe;
+  }
+  /* 1週間すべて休みでも「休」の位置がずれないよう、料理長・仕込みの行にも高さを指定する */
+  .a4-sheet tr[data-block="chief"] {
+    height: 58px;
+  }
+  .a4-sheet tr[data-block="prep"] {
+    height: 113.5px;
   }
 
   /* スマホ幅ではシートを縦並びにする。シートの中身（マスの高さ・文字サイズ）はpx固定のため、
@@ -2059,7 +2086,7 @@
       const closed = isClosedDate(dateIso);
       const tempClosed = isTemporarilyClosed(dateIso);
       const label = tempClosed ? "臨時休業" : closed ? "定休日" : "営業";
-      html += `<th><button class="biz-toggle ${closed ? "closed-day" : "open-day"}" data-toggle-date="${dateIso}" ${tempClosed ? "disabled" : ""}>${label}</button></th>`;
+      html += `<th${closed ? ' class="closed-head"' : ""}><button class="biz-toggle ${closed ? "closed-day" : "open-day"}" data-toggle-date="${dateIso}" ${tempClosed ? "disabled" : ""}>${label}</button></th>`;
     }
     html += "</tr></thead><tbody>";
 
@@ -2069,7 +2096,7 @@
     let rowCursor = 0;
 
     for (const row of bodyRows) {
-      html += (row.role === "prep" || row.role === "kitchen" || row.role === "hall") ? `<tr data-block="${row.role}">` : "<tr>";
+      html += ["chief", "prep", "kitchen", "hall"].includes(row.role) ? `<tr data-block="${row.role}">` : "<tr>";
       if (row.label !== null) {
         const labelClass = row.labelClass ? ` ${row.labelClass}` : "";
         html += `<th class="role-label${labelClass}" rowspan="${row.rowspan}">${row.label}</th>`;
