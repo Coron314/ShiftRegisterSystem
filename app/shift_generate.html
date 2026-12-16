@@ -399,10 +399,31 @@
     color: #c01c28;
     font-size: 10px;
   }
-  .a4-sheet .help-cell {
-    padding: 1px 2px;
+  /* HELPは表の中に行を作らず、各曜日の列のすぐ下（表の外）に出す。列の位置を揃えるため同じ table の末尾に
+     罫線の無いマスを置く（表の下端の罫線は、上のマス側の指定が残る） */
+  .a4-sheet tr.help-row td {
+    border: none;
+    padding: 3px 2px 0;
   }
-  .a4-sheet .help-text {
+  /* HELPのボタン（手動で表示／非表示を切り替える）。未指定の日は薄い点線の「＋HELP」、指定した日は赤字の「HELP」 */
+  .a4-sheet .help-btn {
+    display: block;
+    width: 100%;
+    height: 16px;
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    border: 1px dashed #c4c4c4;
+    border-radius: 4px;
+    background: transparent;
+    color: #999;
+    font-family: inherit;
+    font-size: 9px;
+    line-height: 14px;
+    cursor: pointer;
+  }
+  .a4-sheet .help-btn.on {
+    border: 1px solid #e3a3a8;
     color: #c01c28;
     font-weight: bold;
     font-size: 11px;
@@ -556,8 +577,12 @@
   }
   body.capture-mode .a4-sheet .add-shift-btn,
   body.capture-mode .a4-sheet .last-edit-btn,
-  body.capture-mode .a4-sheet .assign-empty {
+  body.capture-mode .a4-sheet .assign-empty,
+  body.capture-mode .a4-sheet .help-btn:not(.on) {
     visibility: hidden;
+  }
+  body.capture-mode .a4-sheet .help-btn.on {
+    border-color: transparent;
   }
   body.capture-mode .a4-sheet .name-frame,
   body.capture-mode .a4-sheet .name-frame.warn {
@@ -660,8 +685,13 @@
     /* シフト追加の「＋」ボタンと「未定」表記は印刷しない（場所は残してレイアウトを保つ） */
     .a4-sheet .add-shift-btn,
     .a4-sheet .last-edit-btn,
-    .a4-sheet .assign-empty {
+    .a4-sheet .assign-empty,
+    .a4-sheet .help-btn:not(.on) {
       visibility: hidden;
+    }
+    /* HELPは文字だけを印刷する */
+    .a4-sheet .help-btn.on {
+      border-color: transparent;
     }
     /* 氏名＋時間を囲む枠（警告の赤枠も含む）は印刷しない */
     .a4-sheet .name-frame,
@@ -941,8 +971,7 @@
       assignment[dateIso] = {
         openMin, closeMin,
         chief: [], prep: [], kitchen: [], hall: [],
-        lastKitchen: null, lastHall: null,
-        shortage: false
+        lastKitchen: null, lastHall: null
       };
     }
     state.generatedShift = { version: GEN_VERSION, startDate: state.startDate, assignment, manual: true };
@@ -950,7 +979,7 @@
     renderTable();
   }
 
-  // 自作モード（白紙から手動で作るシフト）かどうか。この間は「未定」「HELP」の表示を出さない。
+  // 自作モード（白紙から手動で作るシフト）かどうか。この間は「未定」の表示を出さない。
   function isManualMode() {
     const gen = getValidGen();
     return !!(gen && gen.manual);
@@ -1016,7 +1045,7 @@
       const need = requiredCount(role, weekday);
       while (picks[role].length < need) {
         const filler = pickFiller(role, entries, used, tt, shiftCount, picks[role]);
-        if (!filler) break; // 出勤可能な人が尽きた（HELP行で知らせる）
+        if (!filler) break; // 出勤可能な人が尽きた
         confirmPick(role, filler);
       }
     }
@@ -1034,9 +1063,6 @@
       weeklyShiftCount[t.person.id][weekIndex] = (weeklyShiftCount[t.person.id][weekIndex] || 0) + 1;
     }
 
-    const shortage = picks.kitchen.length < requiredCount("kitchen", weekday)
-      || picks.hall.length < requiredCount("hall", weekday);
-
     return {
       openMin: tt.openMin,
       closeMin: tt.closeMin,
@@ -1045,8 +1071,7 @@
       kitchen: picks.kitchen,
       hall: picks.hall.concat(traineeAssigns), // 研修は必要人数の外側（末尾）に並べる
       lastKitchen: picks.kitchen.filter(a => a.isLast)[0] || null,
-      lastHall: picks.hall.filter(a => a.isLast)[0] || null,
-      shortage
+      lastHall: picks.hall.filter(a => a.isLast)[0] || null
     };
   }
 
@@ -1343,17 +1368,13 @@
     while (arr.length > 0 && !arr[arr.length - 1]) arr.pop();
   }
 
-  // 移動後に、その日のラスト表示・人手不足(HELP)を厨房・ホールの内容から再計算する
+  // 移動後に、その日のラスト表示を厨房・ホールの内容から再計算する
   function refreshDayDerived(day, dateIso) {
     trimTrailingNulls(day.kitchen);
     trimTrailingNulls(day.hall);
     if (day.prep) trimTrailingNulls(day.prep);
     day.lastKitchen = day.kitchen.find(a => a && a.isLast) || null;
     day.lastHall = day.hall.find(a => a && a.isLast) || null;
-    const weekday = weekdayOfIso(dateIso);
-    const countOf = list => list.filter(a => a && !a.isTrainee).length;
-    day.shortage = countOf(day.kitchen) < requiredCount("kitchen", weekday)
-      || countOf(day.hall) < requiredCount("hall", weekday);
   }
 
   // 移動先の日・役割に合わせた割当データを作る。
@@ -1494,6 +1515,11 @@
       const lastBtn = e.target.closest(".last-edit-btn");
       if (lastBtn && getValidGen()) {
         openLastPopup(lastBtn.dataset.lastDate, lastBtn.dataset.lastSide);
+        return;
+      }
+      const helpBtn = e.target.closest(".help-btn");
+      if (helpBtn) {
+        toggleHelp(helpBtn.dataset.helpDate);
         return;
       }
       const btn = e.target.closest(".add-shift-btn");
@@ -2063,8 +2089,7 @@
       ...kitchenRows,
       ...hallRows,
       { role: "lastKitchen", label: "ラスト", rowspan: 2, labelClass: "role-label-last" },
-      { role: "lastHall", label: null },
-      { role: "help", label: "", rowspan: 1 }
+      { role: "lastHall", label: null }
     ];
     const totalBodyRows = bodyRows.length;
 
@@ -2139,13 +2164,6 @@
           continue;
         }
 
-        if (row.role === "help") {
-          const day = gen ? gen.assignment[dateIso] : null;
-          const shortage = day && day.shortage && !gen.manual;
-          html += `<td class="assign-cell help-cell">${shortage ? '<span class="help-text">HELP</span>' : ''}</td>`;
-          continue;
-        }
-
         const rowCount = row.role === "kitchen" ? kitchenCount : hallCount;
         const pairClass = rowPositionClass(subIndex, rowCount);
         const cell = renderRoleCell(gen, dateIso, d, row.role, subIndex, rowCount, surnameCounts);
@@ -2161,8 +2179,34 @@
       rowCursor++;
     }
 
+    // 表の外（下）のHELP。定休日の列は何も出さない
+    html += '<tr class="help-row"><td></td>';
+    for (const d of weekDates) {
+      const dateIso = toIsoDate(d);
+      html += `<td>${isClosedDate(dateIso) ? "" : renderHelpCell(gen, dateIso)}</td>`;
+    }
+    html += "</tr>";
+
     html += "</tbody></table></div>";
     return html;
+  }
+
+  // HELPは完全に手動（人数不足でも自動では表示しない）。指定は day.help に持ち、再生成すると消える。
+  function renderHelpCell(gen, dateIso) {
+    const day = gen ? gen.assignment[dateIso] : null;
+    if (!day) return "";
+    const title = day.help ? "HELPを消す" : "HELPを表示する";
+    return `<button type="button" class="help-btn${day.help ? " on" : ""}" data-help-date="${dateIso}" title="${title}" aria-label="${title}" aria-pressed="${!!day.help}">${day.help ? "HELP" : "＋HELP"}</button>`;
+  }
+
+  function toggleHelp(dateIso) {
+    const gen = getValidGen();
+    const day = gen && gen.assignment[dateIso];
+    if (!day) return;
+    day.help = !day.help;
+    gen.edited = true;
+    saveState();
+    renderTable();
   }
 
   // 同じ役割がrowspanで縦に連続するセル群のうち、どの位置か（上端／中間／下端）を判定し、
